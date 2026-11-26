@@ -1,0 +1,87 @@
+{
+  "name": "penpdf",
+  "productName": "PenPDF",
+  "version": "1.1.0",
+  "description": "Write on PDFs with pen, touch and mouse — pens, highlighter, eraser, shapes and text.",
+  "homepage": "https://github.com/Ascorbinat/penPDF#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ascorbinat/penPDF.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ascorbinat/penPDF/issues"
+  },
+  "main": "main.js",
+  "author": "Ascorbinat",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/copy-vendor.js",
+    "start": "electron .",
+    "dist": "electron-builder --win nsis zip --x64",
+    "dist:win": "electron-builder --win nsis zip --x64",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "dist:linux": "electron-builder --linux AppImage tar.gz --x64",
+    "dist:dir": "electron-builder --dir"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "pdfjs-dist": "^6.5.438",
+    "perfect-freehand": "^1.2.3"
+  },
+  "build": {
+    "appId": "app.penpdf.desktop",
+    "productName": "PenPDF",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "pdfio.js",
+      "src/**/*",
+      "vendor/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "PDF Document",
+        "role": "Editor"
+      }
+    ],
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.png"
+    },
+    "linux": {
+      "category": "Office",
+      "icon": "assets/icon.png",
+      "synopsis": "Write on PDFs with pen, touch and mouse"
+    },
+    "win": {
+      "icon": "assets/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "keywords": [
+    "pdf",
+    "annotation",
+    "pen",
+    "stylus",
+    "touch",
+    "electron",
+    "ink"
+  ]
+}

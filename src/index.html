@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; font-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PenPDF</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <div id="tabbar" hidden></div>
+    <header id="top">
+      <div class="row" id="mainbar">
+        <div class="grp">
+          <button class="tb" id="b-sidebar" title="Page list (F4)"></button>
+          <button class="tb" id="b-open" title="Open PDF (Ctrl+O)"><span class="ico"></span><span class="lab">Open</span></button>
+          <button class="tb" id="b-save" title="Save (Ctrl+S)"><span class="ico"></span><span class="lab">Save</span><i class="dot"></i></button>
+          <button class="tb" id="b-more" title="More"></button>
+        </div>
+        <div class="sep"></div>
+        <div class="grp">
+          <button class="tb" id="b-undo" title="Undo (Ctrl+Z)"><span class="ico"></span><span class="lab">Undo</span></button>
+          <button class="tb" id="b-redo" title="Redo (Ctrl+Y)"><span class="ico"></span><span class="lab">Redo</span></button>
+        </div>
+        <div class="sep"></div>
+        <div class="grp" id="tools"></div>
+        <div class="spacer"></div>
+        <button class="tb toggle" id="b-touch" title="Draw with finger"><span class="ico"></span><span class="lab">Finger</span></button>
+      </div>
+      <div class="row" id="props"></div>
+    </header>
+
+    <div id="main">
+      <aside id="sidebar">
+        <div id="sbhead">
+          <button class="tb sm" id="b-addpage" title="Add a page…"></button>
+          <button class="tb sm" id="b-duppage" title="Duplicate this page"></button>
+          <button class="tb sm" id="b-delpage" title="Delete this page"></button>
+        </div>
+        <div id="sbscroll"></div>
+      </aside>
+      <div id="viewwrap">
+        <div id="empty">
+          <div class="card">
+            <div class="big">PenPDF</div>
+            <p>Open a PDF to start writing on it with pen, touch or mouse.</p>
+            <button id="b-open2" class="primary">Open PDF…</button>
+            <p class="hint">…or drop a PDF file anywhere in this window.</p>
+          </div>
+        </div>
+        <div id="busy"><div class="spin"></div><span id="busytext">Working…</span></div>
+        <div id="pagebar">
+          <button class="tb sm" id="b-zout" title="Zoom out (Ctrl+-)"></button>
+          <button class="zlabel" id="b-zreset" title="Reset to fit width">100%</button>
+          <button class="tb sm" id="b-zin" title="Zoom in (Ctrl++)"></button>
+          <button class="tb sm" id="b-fitw" title="Fit width (Ctrl+0)"></button>
+          <button class="tb sm" id="b-fitp" title="Fit page"></button>
+          <div class="sep"></div>
+          <input id="pageinput" type="text" inputmode="numeric" value="1" aria-label="Page number">
+          <span id="pagecount">/ 1</span>
+        </div>
+        <div id="toast"></div>
+      </div>
+    </div>
+    <div id="menu" hidden></div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
