@@ -29,7 +29,11 @@
         <div class="spacer"></div>
         <button class="tb toggle" id="b-touch" title="Draw with finger"><span class="ico"></span><span class="lab">Finger</span></button>
       </div>
-      <div class="row" id="props"></div>
+      <div id="propswrap">
+        <div class="row" id="props"></div>
+        <button id="b-props" class="ptoggle" title="Hide the options bar (click the tool again to bring it back)"></button>
+      </div>
+      <button id="propstab" title="Show the options bar" hidden></button>
     </header>
 
     <div id="main">
@@ -39,6 +43,10 @@
           <button class="tb sm" id="b-duppage" title="Duplicate this page"></button>
           <button class="tb sm" id="b-delpage" title="Delete this page"></button>
         </div>
+        <div id="bmwrap">
+          <button id="b-bm" class="bmbtn" title="Bookmarks of this PDF" aria-haspopup="true"></button>
+          <div id="bmpanel" hidden></div>
+        </div>
         <div id="sbscroll"></div>
       </aside>
       <div id="viewwrap">
@@ -46,7 +54,10 @@
           <div class="card">
             <div class="big">PenPDF</div>
             <p>Open a PDF to start writing on it with pen, touch or mouse.</p>
-            <button id="b-open2" class="primary">Open PDF…</button>
+            <div class="cardbtns">
+              <button id="b-open2" class="primary">Open PDF…</button>
+              <button id="b-new2" class="secondary">New document…</button>
+            </div>
             <p class="hint">…or drop a PDF file anywhere in this window.</p>
           </div>
         </div>

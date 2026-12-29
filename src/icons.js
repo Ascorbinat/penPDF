@@ -57,5 +57,8 @@ export const icons = {
   pointEraser: S('<path d="M4 15c4-2 5-6 8-6s4 4 8 2" stroke-dasharray="1.5 3.2"/><circle cx="12" cy="12" r="3.2" fill="currentColor" opacity=".25"/>'),
   fullscreen: S('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   doc: S('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>'),
+  bookmark: S('<path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4.2L6 21V4.5a1 1 0 0 1 1-1z"/>', '', 18),
+  chevR: S('<path d="M10 7l5 5-5 5"/>', '', 16),
+  link: S('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', '', 14),
   info: S('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
 };

@@ -10,7 +10,7 @@ button { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
 /* ---------- header ---------- */
-#top { background: var(--panel); border-bottom: 1px solid var(--line); flex: none; z-index: 30; }
+#top { position: relative; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; z-index: 30; }
 .row { display: flex; align-items: center; gap: 4px; padding: 4px 8px; }
 #mainbar { min-height: 60px; }
 .grp { display: flex; align-items: center; gap: 2px; }
@@ -33,7 +33,7 @@ button { font: inherit; color: inherit; }
 .tb.sm { width: 40px; height: 40px; border-radius: 10px; }
 
 /* ---------- properties row ---------- */
-#props { min-height: 54px; border-top: 1px solid var(--line); background: #1d1e23; padding: 5px 12px; gap: 12px; flex-wrap: nowrap; overflow-x: auto; }
+#props { min-height: 54px; border-top: 1px solid var(--line); background: #1d1e23; padding: 5px 44px 5px 12px; gap: 12px; flex-wrap: nowrap; overflow-x: auto; }
 #props::-webkit-scrollbar { height: 0; }
 #props .hint { color: var(--muted); font-size: 13px; }
 .pgroup { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -183,3 +183,53 @@ body.drag #viewwrap::after { content: "Drop PDF to open"; position: absolute; in
 .dlg .btns button { height: 42px; padding: 0 22px; border-radius: 11px; border: 0; font-size: 14px; cursor: pointer; background: var(--panel2); color: var(--text); }
 .dlg .btns button.primary { background: var(--accent); color: #07101f; font-weight: 600; }
 .dlg p { color: var(--muted); line-height: 1.45; margin: 0; }
+
+/* ---------- retractable options bar ---------- */
+#propswrap { position: relative; max-height: 90px; overflow: hidden; transition: max-height .16s ease; }
+#propswrap.collapsed { max-height: 0; }
+.ptoggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 30px; height: 26px; border: 0; border-radius: 8px; background: var(--panel2); color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; z-index: 2; box-shadow: -8px 0 10px 2px #1d1e23; }
+.ptoggle:hover { background: #3a3d46; color: var(--text); }
+.ptoggle svg { transform: rotate(180deg); }
+#propstab { position: absolute; right: 16px; top: 100%; width: 46px; height: 17px; padding: 0; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; background: var(--panel); color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 5; }
+#propstab:hover { background: var(--panel2); color: var(--text); }
+#propstab svg { width: 14px; height: 14px; }
+
+/* ---------- bookmarks ---------- */
+#bmwrap { position: relative; flex: none; padding: 6px 6px 7px; border-bottom: 1px solid var(--line); }
+.bmbtn { width: 100%; height: 36px; border: 0; border-radius: 10px; background: var(--panel2); color: var(--text); display: flex; align-items: center; gap: 7px; padding: 0 10px; cursor: pointer; font-size: 12.5px; }
+.bmbtn:hover:not(:disabled) { background: #3a3d46; }
+.bmbtn.open { background: var(--accent-bg); color: var(--accent); }
+.bmbtn:disabled { opacity: .45; cursor: default; }
+.bmbtn .bmlab { flex: 1; text-align: left; }
+.bmbtn .bmcount { color: var(--muted); font-size: 11.5px; }
+.bmbtn .chv { display: flex; transition: transform .12s; }
+.bmbtn.open .chv { transform: rotate(180deg); }
+#bmpanel { position: absolute; left: 6px; top: calc(100% - 2px); width: 330px; max-width: calc(100vw - 24px); max-height: min(62vh, 520px); overflow: auto; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 12px 40px #000b; z-index: 25; }
+#bmpanel::-webkit-scrollbar { width: 10px; }
+#bmpanel::-webkit-scrollbar-thumb { background: #4a4d57; border-radius: 8px; border: 2px solid var(--panel2); }
+.bmrow { display: flex; align-items: center; gap: 2px; min-height: 36px; border-radius: 8px; cursor: pointer; padding-right: 8px; }
+.bmrow:hover { background: #ffffff14; }
+.bmrow.cur { background: var(--accent-bg); }
+.bmrow.off { opacity: .42; cursor: default; }
+.bmrow .tg { width: 28px; height: 30px; flex: none; border: 0; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; border-radius: 7px; cursor: pointer; padding: 0; }
+.bmrow .tg:hover { background: #ffffff1c; color: var(--text); }
+.bmrow .tg svg { transition: transform .1s; }
+.bmrow .tg.open svg { transform: rotate(90deg); }
+.bmrow .tg.none { visibility: hidden; }
+.bmrow .tt { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.25; padding: 4px 0; overflow-wrap: anywhere; }
+.bmrow.b .tt { font-weight: 600; }
+.bmrow.it .tt { font-style: italic; }
+.bmrow .pg { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-left: 8px; display: flex; align-items: center; gap: 4px; }
+.bmrow.cur .pg { color: var(--accent); }
+#bmpanel .empty { padding: 10px 12px; color: var(--muted); font-size: 13px; }
+
+/* ---------- empty-state buttons ---------- */
+#empty .cardbtns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+button.secondary { background: var(--panel2); color: var(--text); border: 0; border-radius: 12px; font-weight: 600; font-size: 15px; padding: 13px 22px; cursor: pointer; }
+button.secondary:hover { background: #3a3d46; }
+
+/* ---------- new document dialog ---------- */
+.dlg .stepper { display: flex; align-items: center; gap: 6px; }
+.dlg .stepper button { width: 38px; height: 38px; border: 0; border-radius: 9px; background: var(--panel2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; padding: 0; }
+.dlg .stepper button:hover { background: #3a3d46; }
+.dlg .stepper input[type=text] { width: 70px; }

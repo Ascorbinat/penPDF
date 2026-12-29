@@ -8,6 +8,8 @@ Write on PDFs with a pen, a touchscreen or a mouse. Your ink is saved **into the
 - 19 shapes (arrow, rectangle, ellipse, star, check mark, curly bracket, …) with optional fill and dashes
 - Text boxes with **bold**, *italic* and <ins>underline</ins>
 - Several PDFs at once in tabs
+- Bookmarks (the PDF's table of contents) in a dropdown above the page list
+- New blank documents (blank / lined / squared, any number of pages) that you save when you are ready
 - Page list on the left: add pages (blank / lined / squared, portrait / landscape, any size), duplicate and delete pages, all undoable
 - Select, move, resize, recolour, duplicate annotations
 - Palm rejection, pinch to zoom, two-finger scroll
@@ -73,6 +75,8 @@ The result lands in `dist/`. Pushing a tag such as `v1.2.0` (matching `version` 
 
 Each tool remembers its own colour, width and opacity. The options row under the toolbar shows a live preview of the current pen.
 
+The options row can be tucked away to get more room for the page: click the small arrow at its right end (or press the same tool button again), and a thin tab remains at the top of the page area. Click the active tool again, or the tab, to bring the row back. PenPDF remembers whether it was hidden.
+
 ![Shape picker](docs/screenshots/shapes.png)
 
 ## Several PDFs at once (tabs)
@@ -96,6 +100,18 @@ Page changes can be undone with Ctrl+Z until you save. They are written into the
 
 ![Add page dialog](docs/screenshots/add-page.png)
 
+## Bookmarks
+
+If the PDF has bookmarks, the **Bookmarks** button between the page buttons and the thumbnails lists them as a tree. Click an entry to jump to its page (and to the spot on the page, when the bookmark names one). Arrows open and close the sub-entries, and the entry for the part you are reading is highlighted. Web-link bookmarks open in your browser. The button is greyed out for PDFs without bookmarks. Bookmarks are read-only: PenPDF shows them but cannot create or edit them.
+
+![Bookmarks dropdown](docs/screenshots/bookmarks.png)
+
+## New documents
+
+**More (⋯) → New document…** (Ctrl+N, also a button on the start screen) asks for the paper (blank, lined, squared), portrait or landscape, the size (A3, A4, A5, Letter, or custom in mm) and the number of pages, and opens the result in a new tab. It is not a file yet: the tab is marked as unsaved, and the first **Save** asks where to put it. If you close the tab or the app while it is still unsaved you are asked whether to save it; **Don't save** throws it away and nothing is written to disk.
+
+![New document dialog](docs/screenshots/new-document.png)
+
 ## Touch, pen and mouse
 
 - **Pen:** draws with pressure. The pen's eraser end erases. Holding the barrel button temporarily switches to the eraser.
@@ -108,6 +124,7 @@ Page changes can be undone with Ctrl+Z until you save. They are written into the
 
 | | |
 |---|---|
+| Ctrl+N | New document |
 | Ctrl+O / Ctrl+S / Ctrl+Shift+S | Open (in a new tab) / save / save a copy |
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+A, Ctrl+D, Delete | Select all, duplicate, delete the selection |
@@ -133,6 +150,7 @@ Annotations are saved as standard PDF `/Stamp` annotations with their own appear
 - Password-protected PDFs cannot be opened (you get an error message).
 - No text search or selection, no printing, no filling in PDF forms.
 - Bold, italic and underline apply to a whole text box, not to single words inside it.
+- Bookmarks are read-only, and bookmarks that point to a page you deleted stay dead even if you undo the deletion.
 - Duplicating or deleting a page does not keep link and form-field annotations of the original page on the copy (drawn markup from other programs is kept).
 - Text boxes are written with Helvetica. Characters outside the Western European set (for example Greek) are drawn as an image, so they look right but are not selectable text in other viewers.
 - The builds are unsigned (see Download) and the Windows exe from a local build has the default Electron icon unless you build on Windows with `-c.win.signAndEditExecutable=true`.

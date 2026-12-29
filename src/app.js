@@ -18,7 +18,9 @@ const DEFAULTS = {
   touchDraws: null,   // null = automatic: finger draws until a pen is detected
   penSeen: false,
   sidebar: true,
+  propsHidden: false,   // options bar (colours, width, …) retracted
   tipShown: false,
+  newDoc: { orient: 'portrait', style: 'blank', size: 'a4', cw: 210, ch: 297 },
   tools: {
     pen: { c: '#111111', w: 2 },
     fountain: { c: '#16399e', w: 3.5 },
@@ -75,6 +77,11 @@ class Tab {
   constructor() {
     this.id = null;          // session id in the main process
     this.name = ''; this.path = ''; this.canSave = true;
+    this.untitled = false;   // a new document that has never been saved (counts as unsaved)
+    this.outline = [];       // bookmarks
+    this.bmOpen = new Set(); // expanded bookmark nodes
+    this.bmToken = 0;
+    this.destroyed = false;
     this.tabEl = null;
     this.scroller = h('div', 'scroller inactive');
     this.scroller.dataset.tool = S.tool;
@@ -110,6 +117,7 @@ class Tab {
   }
 
   async destroy() {
+    this.destroyed = true;
     try { this.ink.reset(); } catch { /* ignore */ }
     await this.viewer.destroy();
     this.scroller.remove();
@@ -122,6 +130,7 @@ const tabs = [];                 // open documents
 let cur = home;
 let viewer = home.viewer, store = home.store, ink = home.ink, input = home.input, scroller = home.scroller;
 const allTabs = () => [home, ...tabs];
+const isDirty = (t) => t.untitled || t.store.dirty;
 
 // ---------------------------------------------------------------------------
 // Little UI helpers
@@ -153,12 +162,14 @@ function buildToolbar() {
   $('b-zin').innerHTML = icons.zoomIn; $('b-zout').innerHTML = icons.zoomOut;
   $('b-fitw').innerHTML = icons.fitWidth; $('b-fitp').innerHTML = icons.fitPage;
   $('b-addpage').innerHTML = icons.addPage; $('b-duppage').innerHTML = icons.dupPage; $('b-delpage').innerHTML = icons.delPage;
+  $('b-props').innerHTML = icons.chev; $('propstab').innerHTML = icons.chev;
 
   const box = $('tools');
   for (const t of TOOLS) {
     const b = h('button', 'tb', `<span class="ico">${icons[t.icon]}</span><span class="lab">${t.label}</span>${t.color ? '<i class="cbar"></i>' : ''}`);
     b.dataset.tool = t.id; b.title = t.tip;
-    b.addEventListener('click', () => setTool(t.id));
+    // clicking the tool that is already active brings a retracted options bar back
+    b.addEventListener('click', () => { if (S.propsHidden && S.tool === t.id) setPropsHidden(false); else setTool(t.id); });
     box.appendChild(b);
     if (t.id === 'select' || t.id === 'highlighter' || t.id === 'eraser') box.appendChild(h('div', 'sep'));
   }
@@ -180,7 +191,14 @@ function refreshToolbar() {
   $('b-sidebar').classList.toggle('on', S.sidebar);
   $('sidebar').classList.toggle('hidden', !S.sidebar);
   for (const t of allTabs()) t.scroller.dataset.tool = S.tool;
+  applyPropsHidden();
 }
+
+function applyPropsHidden() {
+  $('propswrap').classList.toggle('collapsed', !!S.propsHidden);
+  $('propstab').hidden = !S.propsHidden;
+}
+function setPropsHidden(v) { S.propsHidden = !!v; persist(); applyPropsHidden(); }
 
 function setTool(id) {
   S.tool = id;
@@ -408,6 +426,7 @@ function showShapeMenu(anchor) {
 
 function showMenu(anchor) {
   openMenu('more', [
+    { icon: 'addPage', label: 'New document…', key: 'Ctrl+N', fn: newDocument },
     { icon: 'open', label: 'Open…', key: 'Ctrl+O', fn: openDialog },
     { icon: 'save', label: 'Save', key: 'Ctrl+S', fn: () => save('save') },
     { icon: 'save', label: 'Save as…', key: 'Ctrl+Shift+S', fn: () => save('saveAs') },
@@ -551,13 +570,13 @@ function updateUI() {
   $('b-undo').disabled = !store.canUndo;
   $('b-redo').disabled = !store.canRedo;
   $('b-save').disabled = !hasDoc;
-  $('b-save').classList.toggle('dirty', store.dirty);
+  $('b-save').classList.toggle('dirty', isDirty(cur));
   $('b-addpage').disabled = !hasDoc;
   $('b-duppage').disabled = !hasDoc;
   $('b-delpage').disabled = !hasDoc || viewer.count <= 1;
-  document.title = (store.dirty ? '● ' : '') + (cur.name ? cur.name + ' — ' : '') + 'PenPDF';
-  for (const t of tabs) if (t.tabEl) t.tabEl.classList.toggle('dirty', t.store.dirty);
-  api.setDirty(tabs.some((t) => t.store.dirty));
+  document.title = (isDirty(cur) ? '● ' : '') + (cur.name ? cur.name + ' — ' : '') + 'PenPDF';
+  for (const t of tabs) if (t.tabEl) t.tabEl.classList.toggle('dirty', isDirty(t));
+  api.setDirty(tabs.some(isDirty));
 }
 
 function renderTabs() {
@@ -565,7 +584,7 @@ function renderTabs() {
   bar.hidden = tabs.length === 0;
   bar.replaceChildren();
   for (const t of tabs) {
-    const el = h('div', 'tab' + (t === cur ? ' on' : '') + (t.store.dirty ? ' dirty' : ''));
+    const el = h('div', 'tab' + (t === cur ? ' on' : '') + (isDirty(t) ? ' dirty' : ''));
     el.title = t.path || t.name;
     const name = h('span', 'tname'); name.textContent = t.name;
     const x = h('button', 'tx', icons.close);
@@ -599,6 +618,8 @@ function activate(t) {
   $('b-zreset').textContent = Math.round(viewer.z * 100) + '%';
   $('pageinput').value = viewer.current + 1;
   $('pagecount').textContent = '/ ' + Math.max(1, viewer.count);
+  closeBookmarks();
+  updateBookmarkButton();
   renderTabs();
   updateUI();
   renderProps();
@@ -618,35 +639,38 @@ function buildThumbsFor(t) {
 }
 
 let opening = 0;
-async function openPath(p) {
-  const existing = tabs.find((t) => samePath(t.path, p));
-  if (existing) { activate(existing); toast(`“${existing.name}” is already open`); return; }
+/** Open a document in a new tab. `getInfo` asks the main process for it (open a file or create a new one). */
+async function openTabFrom(getInfo, label, errTitle) {
   opening++;
-  busy('Opening PDF…');
+  busy(label);
   await tick();
   const t = new Tab();
   let info = null;
   try {
-    info = await api.openPath(p);
+    info = await getInfo();
     if (!info.ok) throw new Error(info.error || 'Unknown error');
-    t.id = info.tab; t.name = info.name; t.path = info.path; t.canSave = info.canSave;
-    await t.viewer.load(info.bytes, (d, n) => { if (n > 80) busy(`Opening… ${d} / ${n} pages`); });
+    t.id = info.tab; t.name = info.name; t.path = info.path; t.canSave = info.canSave; t.untitled = !!info.untitled;
+    await t.viewer.load(info.bytes, (d, n) => { if (n > 80) busy(`${info.untitled ? 'Creating' : 'Opening'}… ${d} / ${n} pages`); });
     const n = loadAnnotations(t.store, t.viewer, info.annots);
     for (const pv of t.viewer.alive) t.ink.paint(pv);
     buildThumbsFor(t);
     tabs.push(t);
     activate(t);
+    loadOutline(t);
     if (info.warning) toast(info.warning, 6000);
+    else if (info.untitled) toast(`Created “${t.name}” · it is not saved yet`, 3000);
     else if (n) toast(`Loaded ${n} existing annotation${n === 1 ? '' : 's'} – still editable`, 2600);
+    return true;
   } catch (e) {
     console.error(e);
     if (info && info.ok) api.closeTab(info.tab);
     await t.destroy();
     const pw = e && (e.name === 'PasswordException' || /password/i.test(e.message || ''));
     await api.message({
-      type: 'error', title: 'Could not open PDF',
-      message: pw ? 'This PDF is password protected. Password-protected PDFs are not supported yet.' : `Could not open this file.\n\n${e.message || e}`,
+      type: 'error', title: errTitle,
+      message: pw ? 'This PDF is password protected. Password-protected PDFs are not supported yet.' : `${errTitle}.\n\n${e.message || e}`,
     });
+    return false;
   } finally {
     opening--;
     if (!opening) unbusy();
@@ -655,11 +679,219 @@ async function openPath(p) {
   }
 }
 
+async function openPath(p) {
+  const existing = tabs.find((t) => samePath(t.path, p));
+  if (existing) { activate(existing); toast(`“${existing.name}” is already open`); return; }
+  await openTabFrom(() => api.openPath(p), 'Opening PDF…', 'Could not open PDF');
+}
+
+// ---------------------------------------------------------------------------
+// New document
+// ---------------------------------------------------------------------------
+let untitledN = 0;
+
+async function createDocument(spec) {
+  return openTabFrom(() => api.newDoc({ ...spec, name: `Untitled ${++untitledN}` }), 'Creating document…', 'Could not create the document');
+}
+
+async function newDocument() {
+  const spec = await newDocDialog();
+  if (spec) await createDocument(spec);
+}
+
+/** "New document" dialog. Resolves to { count, width, height, style } (points) or null. */
+function newDocDialog() {
+  return new Promise((resolve) => {
+    const st = { ...DEFAULTS.newDoc, ...(S.newDoc || {}), count: 1 };
+    if (!PAPER_SIZES[st.size] && st.size !== 'custom') st.size = 'a4';
+    const dlg = h('div', 'dlg');
+    dlg.appendChild(h('h2', '', 'New document'));
+    const row = (label) => { const r = h('div', 'frow'); r.appendChild(h('div', 'flab', label)); const c = h('div', 'fctl'); r.appendChild(c); dlg.appendChild(r); return c; };
+    const opt = (cls, html, onClick) => { const b = h('button', 'opt ' + cls, html); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+
+    const styBtns = [['blank', 'Blank'], ['lined', 'Lined'], ['grid', 'Squared']].map(([k, l]) => opt('', `<div class="paper ${k}"></div><span>${l}</span>`, () => { st.style = k; refresh(); }));
+    row('Paper').append(...styBtns);
+
+    const oriBtns = [['portrait', 'Portrait'], ['landscape', 'Landscape']].map(([k, l]) => opt('', `${icons[k]}<span>${l}</span>`, () => { st.orient = k; refresh(); }));
+    row('Orientation').append(...oriBtns);
+
+    const sizeSel = document.createElement('select');
+    for (const [k, [label, a, b]] of Object.entries(PAPER_SIZES)) { const o = document.createElement('option'); o.value = k; o.textContent = `${label} (${fmtMm(a)} × ${fmtMm(b)} mm)`; sizeSel.appendChild(o); }
+    const oc = document.createElement('option'); oc.value = 'custom'; oc.textContent = 'Custom size…'; sizeSel.appendChild(oc);
+    row('Size').appendChild(sizeSel);
+    const cw = document.createElement('input'), ch = document.createElement('input');
+    cw.type = ch.type = 'text'; cw.inputMode = ch.inputMode = 'decimal';
+    cw.value = fmtMm(st.cw); ch.value = fmtMm(st.ch);
+    const custom = h('div', 'fctl');
+    custom.append(cw, h('span', '', '×'), ch, h('span', '', 'mm'));
+    const customRow = h('div', 'frow'); customRow.append(h('div', 'flab', ''), custom);
+    dlg.appendChild(customRow);
+
+    const cnt = document.createElement('input');
+    cnt.type = 'text'; cnt.inputMode = 'numeric'; cnt.value = '1';
+    const minus = h('button', '', '−'), plus = h('button', '', '+');
+    minus.type = plus.type = 'button';
+    const stepper = h('div', 'stepper'); stepper.append(minus, cnt, plus);
+    row('Pages').appendChild(stepper);
+
+    const sum = h('div', 'sum');
+    dlg.appendChild(sum);
+    const btns = h('div', 'btns');
+    const cancel = h('button', '', 'Cancel'), ok = h('button', 'primary', 'Create');
+    btns.append(cancel, ok); dlg.appendChild(btns);
+
+    const num = (el, fallback) => { const v = parseFloat(String(el.value).replace(',', '.')); return Number.isFinite(v) && v > 0 ? v : fallback; };
+    const setCount = (n) => { st.count = Math.max(1, Math.min(500, Math.round(n) || 1)); };
+    sizeSel.addEventListener('change', () => { st.size = sizeSel.value; refresh(); });
+    cw.addEventListener('input', () => { st.cw = num(cw, 210); refresh(true); });
+    ch.addEventListener('input', () => { st.ch = num(ch, 297); refresh(true); });
+    cnt.addEventListener('input', () => { const v = parseInt(cnt.value, 10); if (Number.isFinite(v)) { setCount(v); refresh(true); } });
+    cnt.addEventListener('blur', () => { cnt.value = String(st.count); });
+    minus.addEventListener('click', () => { setCount(st.count - 1); cnt.value = String(st.count); refresh(true); });
+    plus.addEventListener('click', () => { setCount(st.count + 1); cnt.value = String(st.count); refresh(true); });
+
+    const compute = () => {
+      let w, hh;
+      if (PAPER_SIZES[st.size]) { w = (PAPER_SIZES[st.size][1] * 72) / 25.4; hh = (PAPER_SIZES[st.size][2] * 72) / 25.4; }
+      else { w = (Math.min(5000, st.cw) * 72) / 25.4; hh = (Math.min(5000, st.ch) * 72) / 25.4; }
+      const lo = Math.min(w, hh), hi = Math.max(w, hh);
+      [w, hh] = st.orient === 'landscape' ? [hi, lo] : [lo, hi];
+      return { w, h: hh };
+    };
+    const refresh = () => {
+      styBtns.forEach((b, i) => b.classList.toggle('on', ['blank', 'lined', 'grid'][i] === st.style));
+      oriBtns.forEach((b, i) => b.classList.toggle('on', ['portrait', 'landscape'][i] === st.orient));
+      sizeSel.value = st.size;
+      customRow.style.display = st.size === 'custom' ? '' : 'none';
+      const d = compute();
+      sum.textContent = `${st.count} ${st.count === 1 ? 'page' : 'pages'} · ${fmtMm(mm(d.w))} × ${fmtMm(mm(d.h))} mm · ${st.orient}`;
+    };
+
+    const m = openModal(dlg);
+    const done = (v) => { m.close(); resolve(v); };
+    cancel.onclick = () => done(null);
+    ok.onclick = () => {
+      const d = compute();
+      S.newDoc = { orient: st.orient, style: st.style, size: st.size, cw: st.cw, ch: st.ch }; persist();
+      done({ count: st.count, width: d.w, height: d.h, style: st.style });
+    };
+    m.wrap.addEventListener('dismiss', () => done(null));
+    m.wrap.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') done(null);
+      else if (e.key === 'Enter' && e.target.tagName !== 'SELECT' && e.target.tagName !== 'BUTTON') ok.click();
+    });
+    refresh();
+    ok.focus();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Bookmarks (the PDF's outline), shown as a dropdown at the top of the page list
+// ---------------------------------------------------------------------------
+const bmCount = (list) => (list || []).reduce((n, x) => n + 1 + bmCount(x.items), 0);
+
+async function loadOutline(t) {
+  const token = ++t.bmToken;
+  let list = [];
+  try { list = await t.viewer.getBookmarks(); } catch (e) { console.warn('bookmarks failed', e); }
+  if (token !== t.bmToken || t.destroyed) return;
+  t.outline = list;
+  t.bmOpen = new Set();
+  if (bmCount(list) <= 30) {   // short outlines start fully expanded
+    const all = (l) => { for (const n of l) { if (n.items.length) t.bmOpen.add(n); all(n.items); } };
+    all(list);
+  }
+  if (t === cur) { updateBookmarkButton(); if (!$('bmpanel').hidden) renderBookmarkPanel(); }
+}
+
+function updateBookmarkButton() {
+  const b = $('b-bm');
+  const n = bmCount(cur.outline);
+  b.disabled = !viewer.doc || !n;
+  b.innerHTML = `${icons.bookmark}<span class="bmlab">${n ? 'Bookmarks' : 'No bookmarks'}</span>${n ? `<span class="bmcount">${n}</span><span class="chv">${icons.chev}</span>` : ''}`;
+  b.title = n ? 'Bookmarks of this PDF' : 'This PDF has no bookmarks';
+  if (!n) closeBookmarks();
+}
+
+function closeBookmarks() {
+  const p = $('bmpanel');
+  if (p) p.hidden = true;
+  const b = $('b-bm');
+  if (b) b.classList.remove('open');
+}
+
+/** The last bookmark, in reading order, that starts on or before the page in view. */
+function currentBookmark(list) {
+  let best = null;
+  const page = viewer.current;
+  const walk = (l) => { for (const n of l) { if (n.page != null && n.page <= page) best = n; walk(n.items); } };
+  walk(list);
+  return best;
+}
+
+function expandTo(t, target) {
+  const path = [];
+  const dfs = (l) => { for (const n of l) { path.push(n); if (n === target || dfs(n.items)) return true; path.pop(); } return false; };
+  if (dfs(t.outline)) for (const n of path.slice(0, -1)) t.bmOpen.add(n);
+}
+
+function gotoBookmark(n) {
+  if (n.page != null) { viewer.goToDest(n.page, n.top); closeBookmarks(); }
+  else if (n.url) { window.open(n.url, '_blank'); closeBookmarks(); }
+  else toast('This bookmark points to a page that no longer exists.', 3000);
+}
+
+function renderBookmarkPanel() {
+  const panel = $('bmpanel');
+  const t = cur;
+  panel.replaceChildren();
+  if (!bmCount(t.outline)) { panel.appendChild(h('div', 'empty', 'This PDF has no bookmarks.')); return; }
+  const here = currentBookmark(t.outline);
+  const add = (list, depth) => {
+    for (const n of list) {
+      const open = t.bmOpen.has(n);
+      const el = h('div', 'bmrow' + (n === here ? ' cur' : '') + (n.bold ? ' b' : '') + (n.italic ? ' it' : '') + (n.page == null && !n.url ? ' off' : ''));
+      el.style.paddingLeft = 2 + depth * 14 + 'px';
+      const tg = h('button', 'tg' + (n.items.length ? (open ? ' open' : '') : ' none'), icons.chevR);
+      tg.tabIndex = -1;
+      tg.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (open) t.bmOpen.delete(n); else t.bmOpen.add(n);
+        const keep = panel.scrollTop;
+        renderBookmarkPanel();
+        panel.scrollTop = keep;
+      });
+      const tt = h('span', 'tt'); tt.textContent = n.title;
+      el.append(tg, tt);
+      if (n.page != null) { const pg = h('span', 'pg'); pg.textContent = String(n.page + 1); el.appendChild(pg); }
+      else if (n.url) el.appendChild(h('span', 'pg', icons.link));
+      el.title = n.title + (n.page != null ? `  ·  page ${n.page + 1}` : '');
+      el.addEventListener('click', () => gotoBookmark(n));
+      panel.appendChild(el);
+      if (n.items.length && open) add(n.items, depth + 1);
+    }
+  };
+  add(t.outline, 0);
+}
+
+function toggleBookmarks() {
+  const panel = $('bmpanel');
+  if (!panel.hidden) { closeBookmarks(); return; }
+  if (!bmCount(cur.outline)) return;
+  const here = currentBookmark(cur.outline);
+  if (here) expandTo(cur, here);
+  renderBookmarkPanel();
+  panel.hidden = false;
+  $('b-bm').classList.add('open');
+  const el = panel.querySelector('.bmrow.cur');
+  if (el) el.scrollIntoView({ block: 'center' });
+}
+
 async function closeTab(t) {
   if (!t || t === home || !tabs.includes(t)) return false;
-  if (t.store.dirty) {
+  if (isDirty(t)) {
     activate(t);
-    const r = await api.confirmDiscard(t.name);
+    const r = await api.confirmDiscard(t.name, t.untitled);
     if (r === 'cancel') return false;
     if (r === 'save' && !(await save('save'))) return false;
   }
@@ -693,6 +925,7 @@ async function save(mode = 'save') {
     if (mode === 'export') toast(`Exported “${r.name}” (annotations merged into the page)`, 3500);
     else {
       t.store.markSaved();
+      t.untitled = false;
       t.name = r.name; t.path = r.path; t.canSave = true;
       renderTabs();
       updateUI();
@@ -716,6 +949,7 @@ async function reloadTab(t, bytes, page) {
   await v.load(bytes, null, { z: v.z, fit: v.fit, page });
   for (const pv of v.alive) t.ink.paint(pv);
   buildThumbsFor(t);
+  loadOutline(t);
 }
 
 async function callPageOp(t, op) {
@@ -859,7 +1093,7 @@ function showShortcuts() {
       'P Pen · F Fountain · N Pencil · M Marker · E Eraser · S Shapes · T Text · V Select · H Move',
       '[  ]  smaller / bigger pen',
       'Ctrl+Z / Ctrl+Y  undo / redo',
-      'Ctrl+O / Ctrl+S / Ctrl+Shift+S  open / save / save as',
+      'Ctrl+N new document · Ctrl+O / Ctrl+S / Ctrl+Shift+S  open / save / save as',
       'Ctrl+W close tab · Ctrl+Tab / Ctrl+Shift+Tab next / previous tab',
       'Ctrl+B / I / U  bold / italic / underline while typing text',
       'Ctrl + wheel, pinch, Ctrl +/-  zoom   ·   Ctrl+0 fit width',
@@ -867,7 +1101,8 @@ function showShortcuts() {
       'Shift while drawing a shape: straight / square / circle',
       'Pen eraser end or barrel button: erase',
       'F4 page list · F11 full screen',
-      'Page list: right-click (or long-press) a page for duplicate / add / delete',
+      'Page list: right-click (or long-press) a page for duplicate / add / delete · Bookmarks dropdown above the pages',
+      'Options bar: arrow at its right edge hides it, click the active tool again to show it',
     ].join('\n'),
   });
 }
@@ -883,9 +1118,9 @@ function handlePointerType(t) {
 }
 
 async function requestWindowClose() {
-  for (const t of tabs.filter((x) => x.store.dirty)) {
+  for (const t of tabs.filter(isDirty)) {
     activate(t);
-    const r = await api.confirmDiscard(t.name);
+    const r = await api.confirmDiscard(t.name, t.untitled);
     if (r === 'cancel') return;
     if (r === 'save' && !(await save('save'))) return;
   }
@@ -895,6 +1130,10 @@ async function requestWindowClose() {
 function bindUI() {
   $('b-open').onclick = openDialog;
   $('b-open2').onclick = openDialog;
+  $('b-new2').onclick = newDocument;
+  $('b-props').onclick = () => setPropsHidden(true);
+  $('propstab').onclick = () => setPropsHidden(false);
+  $('b-bm').onclick = toggleBookmarks;
   $('b-save').onclick = () => save('save');
   $('b-undo').onclick = undo;
   $('b-redo').onclick = redo;
@@ -905,6 +1144,10 @@ function bindUI() {
   document.addEventListener('pointerdown', (e) => {
     const m = $('menu');
     if (!m.hidden && !m.contains(e.target) && !(e.target.closest && e.target.closest('[data-menuanchor]'))) m.hidden = true;
+  }, true);
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('bmpanel').hidden && !(e.target.closest && e.target.closest('#bmwrap'))) closeBookmarks();
   }, true);
 
   $('b-addpage').onclick = () => addPage(viewer.current);
@@ -939,6 +1182,7 @@ function bindUI() {
 
   api.onMenu((cmd) => {
     switch (cmd) {
+      case 'newDoc': newDocument(); break;
       case 'open': openDialog(); break;
       case 'save': save('save'); break;
       case 'saveAs': save('saveAs'); break;
@@ -968,6 +1212,7 @@ function onKey(e) {
   const ctrl = e.ctrlKey || e.metaKey;
   const k = e.key.toLowerCase();
   if (ctrl && k === 's') { e.preventDefault(); save(e.shiftKey ? 'saveAs' : 'save'); return; }
+  if (ctrl && k === 'n') { e.preventDefault(); newDocument(); return; }
   if (ctrl && k === 'o') { e.preventDefault(); openDialog(); return; }
   if (ctrl && k === 'w') { e.preventDefault(); closeTab(cur); return; }
   if (ctrl && k === 'tab') { e.preventDefault(); nextTab(e.shiftKey ? -1 : 1); return; }
@@ -985,7 +1230,7 @@ function onKey(e) {
   if (k === 'f4') { toggleSidebar(); return; }
   if (k === 'f11') { e.preventDefault(); api.toggleFullscreen(); return; }
   if (k === 'delete' || k === 'backspace') { if (ink.deleteSelection()) e.preventDefault(); return; }
-  if (k === 'escape') { ink.clearSelection(); $('menu').hidden = true; return; }
+  if (k === 'escape') { ink.clearSelection(); $('menu').hidden = true; closeBookmarks(); return; }
   if (KEYMAP[k] && !e.shiftKey) { setTool(KEYMAP[k]); return; }
   if (k === '[' || k === ']') {
     const key = S.tool;
@@ -1015,6 +1260,7 @@ bindUI();
 renderProps();
 updateUI();
 refreshToolbar();
+updateBookmarkButton();
 (async () => {
   const f = await api.initialFile();
   if (f) openPath(f);
@@ -1024,7 +1270,8 @@ refreshToolbar();
 window.__penpdf = {
   get viewer() { return viewer; }, get store() { return store; }, get ink() { return ink; }, get input() { return input; },
   get tab() { return cur; }, get tabs() { return tabs; }, S, save, openPath, setTool, buildPayload, undo, redo, renderProps,
-  activate, closeTab, duplicatePage, deletePage, addPageDirect: (spec) => pageJob('Adding page…', async (t) => {
+  activate, closeTab, duplicatePage, deletePage, createDocument, newDocument, loadOutline, toggleBookmarks, gotoBookmark, setPropsHidden, isDirty,
+  requestWindowClose, addPageDirect: (spec) => pageJob('Adding page…', async (t) => {
     const e = { kind: 'insert', at: spec.at, op: { kind: 'blank', at: spec.at, width: spec.width, height: spec.height, style: spec.style }, annots: [] };
     await insertPageDo(t, e); t.store.pushPageEntry(e);
   }),

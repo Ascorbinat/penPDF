@@ -262,12 +262,16 @@ async function pageOp(cleanBytes, op) {
   if (op.kind === 'remove') {
     if (n <= 1) throw new Error('A PDF needs at least one page.');
     if (!(op.index >= 0 && op.index < n)) throw new Error('No such page.');
-    keepMarkupOnly(ctx, doc.getPage(op.index).node, null, false);
+    const gone = doc.getPage(op.index);
+    keepMarkupOnly(ctx, gone.node, null, false);
     const one = await PDFDocument.create();
     const [cp] = await one.copyPages(doc, [op.index]);
     one.addPage(cp);
     trash = new Uint8Array(await one.save());
     doc.removePage(op.index);
+    // Bookmarks, links and named destinations can still point at the removed page object. Empty it so its
+    // content does not stay reachable (and therefore in the file) through them.
+    for (const k of ['Contents', 'Resources', 'Annots', 'Thumb', 'Metadata', 'PieceInfo']) gone.node.delete(PDFName.of(k));
     collectGarbage(doc);
   } else if (op.kind === 'restore') {
     const src = await PDFDocument.load(op.page);
@@ -299,6 +303,16 @@ async function pageOp(cleanBytes, op) {
   return { bytes: new Uint8Array(await doc.save()), trash };
 }
 
+/** A new PDF with `count` identical pages (style: blank | lined | grid). Sizes are in points. */
+async function createBlank({ count, width, height, style }) {
+  const n = Math.max(1, Math.min(500, Math.floor(+count) || 1));
+  const w = Math.min(14400, Math.max(10, +width || 595.28)), h = Math.min(14400, Math.max(10, +height || 841.89));
+  const doc = await PDFDocument.create();
+  doc.setProducer('PenPDF'); doc.setCreator('PenPDF');
+  for (let i = 0; i < n; i++) drawPaper(doc.addPage([w, h]), style, w, h);
+  return new Uint8Array(await doc.save());
+}
+
 async function writeAtomic(target, bytes) {
   const tmp = target + '.penpdf-tmp';
   try {
@@ -310,4 +324,4 @@ async function writeAtomic(target, bytes) {
   }
 }
 
-module.exports = { extract, build, pageOp, writeAtomic };
+module.exports = { extract, build, pageOp, createBlank, writeAtomic };

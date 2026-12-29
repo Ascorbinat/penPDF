@@ -1,7 +1,7 @@
 {
   "name": "penpdf",
   "productName": "PenPDF",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Write on PDFs with pen, touch and mouse — pens, highlighter, eraser, shapes and text.",
   "homepage": "https://github.com/Ascorbinat/penPDF#readme",
   "repository": {
@@ -46,7 +46,9 @@
       "src/**/*",
       "vendor/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/pdf-lib/{dist,es,src}/**/*",
+      "!node_modules/**/*.{map,d.ts}"
     ],
     "fileAssociations": [
       {

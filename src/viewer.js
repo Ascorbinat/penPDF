@@ -221,6 +221,70 @@ export class Viewer {
     this.scroller.scrollTo({ top: Math.max(0, this.topOf(i) - PAD * 0.5), behavior: smooth ? 'smooth' : 'auto' });
   }
 
+  /** Scroll to a position on a page. `top` is the distance from the top of the page in PDF points (optional). */
+  goToDest(i, top = null, smooth = false) {
+    const pv = this.pages[i];
+    if (!pv) return;
+    let y = this.topOf(i);
+    if (top != null && Number.isFinite(top) && pv.pdfPage.rotate === 0) y += Math.max(0, Math.min(pv.h, top)) * this.z;
+    this.scroller.scrollTo({ top: Math.max(0, y - PAD * 0.5), behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  // -------------------------------------------------------------------------
+  // Bookmarks (the PDF outline)
+  // -------------------------------------------------------------------------
+  /**
+   * The PDF's bookmarks as a tree: [{ title, page, top, url, bold, italic, items: [...] }].
+   * `page` is a 0-based page index (null when the target does not exist), `top` the distance from the top of that page in points.
+   */
+  async getBookmarks() {
+    const doc = this.doc;
+    if (!doc) return [];
+    let raw = null;
+    try { raw = await doc.getOutline(); } catch { return []; }
+    if (!raw || !raw.length) return [];
+    let budget = 5000;
+    const jobs = [];
+    const resolve = async (dest, node) => {
+      try {
+        let d = dest;
+        if (typeof d === 'string') d = await doc.getDestination(d);
+        if (!Array.isArray(d) || !d.length) return;
+        const first = d[0];
+        let idx = null;
+        if (Number.isInteger(first)) idx = first;
+        else if (first && typeof first === 'object') idx = await doc.getPageIndex(first);
+        if (!(idx >= 0 && idx < doc.numPages)) return;
+        node.page = idx;
+        const kind = d[1] && d[1].name;
+        const t = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : kind === 'FitR' ? d[5] : null;
+        if (typeof t === 'number' && Number.isFinite(t)) {
+          const pg = await doc.getPage(idx + 1);
+          const v = pg.view; // [x0, y0, x1, y1] in user space; the top edge of the page is v[3]
+          if (pg.rotate === 0 && v) node.top = Math.max(0, v[3] - t);
+        }
+      } catch { /* the target page no longer exists */ }
+    };
+    const conv = (list) => {
+      const out = [];
+      for (const o of list || []) {
+        if (budget-- <= 0) break;
+        const node = {
+          title: String(o.title || '').replace(/\s+/g, ' ').trim() || '(untitled)',
+          page: null, top: null, bold: !!o.bold, italic: !!o.italic,
+          url: o.url && /^https?:/i.test(o.url) ? o.url : null, items: [],
+        };
+        jobs.push(resolve(o.dest, node));
+        node.items = conv(o.items);
+        out.push(node);
+      }
+      return out;
+    };
+    const tree = conv(raw);
+    await Promise.all(jobs);
+    return tree;
+  }
+
   _onResize() {
     if (!this.pages.length || !this.scroller.clientWidth) return;
     if (this.fit === 'width') { this.setZoom(this.fitWidthZoom(), null, true); this.fit = 'width'; this.centerHorizontally(); }

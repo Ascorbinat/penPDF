@@ -85,4 +85,16 @@ module.exports = async ({ run, shot, sleep, win }) => {
   await run(`[...document.querySelectorAll('.dlg .opt')].find(b => b.textContent.trim() === 'Kariert' || b.textContent.trim() === 'Squared' || /grid|kariert|squared/i.test(b.textContent)) ?.click(); 0`);
   await sleep(300);
   await shot('add-page');
+
+  // 7. bookmarks dropdown (test/demo.pdf has an outline)
+  await run('document.querySelector(".modal .dlg .btns button")?.click(); 0'); await sleep(300);
+  await run('window.__penpdf.viewer.goToPage(0); 0'); await sleep(600);
+  await run('document.getElementById("b-bm").click(); 0'); await sleep(500);
+  await shot('bookmarks');
+  await run('document.getElementById("b-bm").click(); 0'); await sleep(200);
+
+  // 8. new-document dialog
+  await run('window.__penpdf.newDocument(); 0'); await sleep(500);
+  await shot('new-document');
+  await run('[...document.querySelectorAll(".modal .dlg .btns button")].find(b => b.textContent === "Cancel")?.click(); 0'); await sleep(300);
 };

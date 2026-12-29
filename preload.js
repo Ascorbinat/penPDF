@@ -4,11 +4,12 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   openDialog: () => ipcRenderer.invoke('open-dialog'),
   openPath: (p) => ipcRenderer.invoke('open-path', p),
+  newDoc: (spec) => ipcRenderer.invoke('new-doc', spec),
   initialFile: () => ipcRenderer.invoke('initial-file'),
   closeTab: (tab) => ipcRenderer.send('close-tab', tab),
   pageOp: (tab, op) => ipcRenderer.invoke('page-op', { tab, op }),
   save: (args) => ipcRenderer.invoke('save', args),
-  confirmDiscard: (name) => ipcRenderer.invoke('confirm-discard', name),
+  confirmDiscard: (name, untitled) => ipcRenderer.invoke('confirm-discard', { name, untitled: !!untitled }),
   message: (opts) => ipcRenderer.invoke('message', opts),
   setDirty: (d) => ipcRenderer.send('dirty', !!d),
   closeNow: () => ipcRenderer.send('close-now'),

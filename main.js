@@ -78,6 +78,21 @@ ipcMain.handle('open-dialog', async (e) => {
 });
 
 ipcMain.handle('open-path', (e, p) => openFile(e.sender, p));
+
+// A new, unsaved document: it only exists in memory until the user saves it (the save dialog then asks where).
+ipcMain.handle('new-doc', async (e, spec) => {
+  try {
+    const sp = spec || {};
+    const style = ['blank', 'lined', 'grid'].includes(sp.style) ? sp.style : 'blank';
+    const bytes = await pdfio.createBlank({ count: sp.count, width: sp.width, height: sp.height, style });
+    const name = String(sp.name || 'Untitled').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 60) || 'Untitled';
+    const tab = ++tabCounter;
+    sessions.set(skey(e.sender, tab), { path: '', name, clean: bytes, canSave: true });
+    return { ok: true, tab, path: '', name, bytes, annots: {}, canSave: true, warning: null, untitled: true };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message || err) };
+  }
+});
 ipcMain.handle('initial-file', () => { const f = initialFile; initialFile = null; return f; });
 ipcMain.on('close-tab', (e, tab) => { sessions.delete(skey(e.sender, tab)); });
 
@@ -105,9 +120,12 @@ ipcMain.handle('save', async (e, { tab, payload, mode }) => {
     let target = s.path;
     if (mode === 'saveAs' || mode === 'export' || !target) {
       const base = path.basename(s.name, '.pdf');
-      const suggestion = path.join(path.dirname(s.path || app.getPath('documents')),
-        mode === 'export' ? `${base} (flattened).pdf` : `${base} (annotated).pdf`);
-      const r = await dialog.showSaveDialog(win, { title: mode === 'export' ? 'Export flattened PDF' : 'Save a copy', defaultPath: suggestion, filters: [{ name: 'PDF documents', extensions: ['pdf'] }] });
+      const fresh = !s.path;   // a new document that has never been saved
+      const suggestion = fresh
+        ? path.join(app.getPath('documents'), mode === 'export' ? `${base} (flattened).pdf` : `${base}.pdf`)
+        : path.join(path.dirname(s.path), mode === 'export' ? `${base} (flattened).pdf` : `${base} (annotated).pdf`);
+      const title = mode === 'export' ? 'Export flattened PDF' : fresh ? 'Save document' : 'Save a copy';
+      const r = await dialog.showSaveDialog(win, { title, defaultPath: suggestion, filters: [{ name: 'PDF documents', extensions: ['pdf'] }] });
       if (r.canceled || !r.filePath) return { ok: false, canceled: true };
       target = r.filePath;
     }
@@ -125,11 +143,14 @@ ipcMain.handle('save', async (e, { tab, payload, mode }) => {
   }
 });
 
-ipcMain.handle('confirm-discard', async (e, name) => {
+ipcMain.handle('confirm-discard', async (e, arg) => {
+  const { name, untitled } = typeof arg === 'string' ? { name: arg, untitled: false } : (arg || {});
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showMessageBox(win, {
     type: 'question', buttons: ['Save', "Don't save", 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
-    title: 'Unsaved changes', message: `Save changes to "${name}"?`, detail: 'Your annotations will be lost if you don\'t save them.',
+    title: 'Unsaved changes',
+    message: untitled ? `Save "${name}"?` : `Save changes to "${name}"?`,
+    detail: untitled ? 'This new document has not been saved yet. It will be deleted if you don\'t save it.' : 'Your annotations will be lost if you don\'t save them.',
   });
   return ['save', 'discard', 'cancel'][r.response];
 });
@@ -158,6 +179,7 @@ function buildMenu() {
   const focused = () => BrowserWindow.getFocusedWindow();
   const t = [
     { label: 'File', submenu: [
+      { label: 'New document…\tCtrl+N', click: () => send(focused(), 'newDoc') },
       { label: 'Open…\tCtrl+O', click: () => send(focused(), 'open') },
       { label: 'Save\tCtrl+S', click: () => send(focused(), 'save') },
       { label: 'Save a copy…\tCtrl+Shift+S', click: () => send(focused(), 'saveAs') },
