@@ -102,7 +102,8 @@ class Tab {
 
   _wire() {
     const t = this;
-    t.viewer.onZoom = (z) => { if (t === cur) $('b-zreset').textContent = Math.round(z * 100) + '%'; };
+    t.viewer.onZoom = (z) => { if (t === cur) { $('b-zreset').textContent = Math.round(z * 100) + '%'; schedulePush(); } };
+    t.scroller.addEventListener('scroll', () => { if (t === cur) schedulePush(); }, { passive: true });
     t.viewer.onPage = (i, n) => {
       t.viewer.markThumb(i);
       if (t !== cur) return;
@@ -147,6 +148,28 @@ function unbusy() { $('busy').classList.remove('show'); }
 const tick = () => new Promise((r) => setTimeout(r, 30));
 const mm = (pt) => (pt * 25.4) / 72;
 const fmtMm = (v) => (Math.round(v * 10) / 10).toString();
+
+// ---------------------------------------------------------------------------
+// Remembering the open documents and where you are in them (main process: memory.js)
+// ---------------------------------------------------------------------------
+let restoring = true;     // no reports while the last session is being re-opened
+let pushTimer = 0;
+
+function memSnapshot() {
+  const list = tabs.filter((t) => t.path && !t.untitled && t.viewer.doc).map((t) => ({ path: t.path, view: t.viewer.getView() }));
+  return { tabs: list, active: cur && cur !== home && cur.path ? cur.path : null };
+}
+function pushMemory() {
+  clearTimeout(pushTimer); pushTimer = 0;
+  if (restoring) return;
+  try { api.memSnapshot(memSnapshot()); } catch { /* ignore */ }
+}
+function schedulePush() {
+  if (restoring || pushTimer) return;
+  pushTimer = setTimeout(pushMemory, 450);
+}
+// the final report when the window goes away (sendSync, so it is certainly delivered)
+window.addEventListener('beforeunload', () => { if (!restoring) { try { api.memFinal(memSnapshot()); } catch { /* ignore */ } } });
 
 // ---------------------------------------------------------------------------
 // Toolbar
@@ -623,6 +646,7 @@ function activate(t) {
   updateUI();
   renderProps();
   requestAnimationFrame(() => { if (cur === t) viewer.markThumb(viewer.current); });
+  schedulePush();
 }
 
 const samePath = (a, b) => !!a && !!b && a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
@@ -639,7 +663,7 @@ function buildThumbsFor(t) {
 
 let opening = 0;
 /** Open a document in a new tab. `getInfo` asks the main process for it (open a file or create a new one). */
-async function openTabFrom(getInfo, label, errTitle) {
+async function openTabFrom(getInfo, label, errTitle, opts = {}) {
   opening++;
   busy(label);
   await tick();
@@ -649,21 +673,24 @@ async function openTabFrom(getInfo, label, errTitle) {
     info = await getInfo();
     if (!info.ok) throw new Error(info.error || 'Unknown error');
     t.id = info.tab; t.name = info.name; t.path = info.path; t.canSave = info.canSave; t.untitled = !!info.untitled;
-    await t.viewer.load(info.bytes, (d, n) => { if (n > 80) busy(`${info.untitled ? 'Creating' : 'Opening'}… ${d} / ${n} pages`); });
+    await t.viewer.load(info.bytes, (d, n) => { if (n > 80) busy(`${info.untitled ? 'Creating' : 'Opening'}… ${d} / ${n} pages`); }, info.view || null);
     const n = loadAnnotations(t.store, t.viewer, info.annots);
     for (const pv of t.viewer.alive) t.ink.paint(pv);
     buildThumbsFor(t);
     tabs.push(t);
-    activate(t);
+    if (opts.background) renderTabs(); else activate(t);
     loadOutline(t);
-    if (info.warning) toast(info.warning, 6000);
+    if (opts.background) { /* restoring the last session: no messages */ }
+    else if (info.warning) toast(info.warning, 6000);
     else if (info.untitled) toast(`Created “${t.name}” · it is not saved yet`, 3000);
     else if (n) toast(`Loaded ${n} existing annotation${n === 1 ? '' : 's'} – still editable`, 2600);
+    schedulePush();
     return true;
   } catch (e) {
     console.error(e);
     if (info && info.ok) api.closeTab(info.tab);
     await t.destroy();
+    if (opts.quiet) return false;   // re-opening the last session: a file that does not work is simply forgotten, no message
     const pw = e && (e.name === 'PasswordException' || /password/i.test(e.message || ''));
     await api.message({
       type: 'error', title: errTitle,
@@ -678,10 +705,10 @@ async function openTabFrom(getInfo, label, errTitle) {
   }
 }
 
-async function openPath(p) {
+async function openPath(p, opts = {}) {
   const existing = tabs.find((t) => samePath(t.path, p));
-  if (existing) { activate(existing); toast(`“${existing.name}” is already open`); return; }
-  await openTabFrom(() => api.openPath(p), 'Opening PDF…', 'Could not open PDF');
+  if (existing) { if (!opts.background) { activate(existing); if (!opts.quiet) toast(`“${existing.name}” is already open`); } return true; }
+  return openTabFrom(() => api.openPath(p), opts.label || 'Opening PDF…', 'Could not open PDF', opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -894,6 +921,7 @@ async function closeTab(t) {
     if (r === 'cancel') return false;
     if (r === 'save' && !(await save('save'))) return false;
   }
+  pushMemory();   // its last position is remembered for when it is opened again
   const i = tabs.indexOf(t);
   tabs.splice(i, 1);
   if (t.id != null) api.closeTab(t.id);
@@ -928,6 +956,7 @@ async function save(mode = 'save') {
       t.name = r.name; t.path = r.path; t.canSave = true;
       renderTabs();
       updateUI();
+      schedulePush();
       toast(`Saved “${r.name}”`);
     }
     return true;
@@ -1117,12 +1146,15 @@ function handlePointerType(t) {
 }
 
 async function requestWindowClose() {
+  const was = cur;   // the prompts below show each unsaved tab; afterwards the one you were looking at is the active one again
+  const back = () => { if (was && (was === home || tabs.includes(was)) && cur !== was) activate(was); };
   for (const t of tabs.filter(isDirty)) {
     activate(t);
     const r = await api.confirmDiscard(t.name, t.untitled);
-    if (r === 'cancel') return;
-    if (r === 'save' && !(await save('save'))) return;
+    if (r === 'cancel') { back(); return; }
+    if (r === 'save' && !(await save('save'))) { back(); return; }
   }
+  back();
   api.closeNow();
 }
 
@@ -1260,9 +1292,24 @@ renderProps();
 updateUI();
 refreshToolbar();
 updateBookmarkButton();
+// Start-up: re-open the documents of the last session (at the position they were left at), then a file given on the command line.
 (async () => {
-  const f = await api.initialFile();
-  if (f) openPath(f);
+  let f = null;
+  try { f = await api.initialFile(); } catch { /* ignore */ }
+  let active = null;
+  try {
+    const r = await api.restoreSession();
+    for (const p of r.tabs || []) {
+      const ok = await openPath(p, { background: true, quiet: true, label: 'Restoring your documents…' });
+      if (!ok) api.memForget(p);
+    }
+    active = (r.active && tabs.find((t) => samePath(t.path, r.active))) || null;
+  } catch (e) { console.error(e); }
+  restoring = false;
+  if (f) await openPath(f, { quiet: true });
+  else if (active) activate(active);
+  else if (tabs.length) activate(tabs[tabs.length - 1]);
+  pushMemory();
 })();
 
 // handle used by the automated tests

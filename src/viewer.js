@@ -72,17 +72,22 @@ export class Viewer {
     this.scroller.scrollTop = 0;
     this.scroller.scrollLeft = 0;
     if (view) {
-      this.fit = view.fit;
-      this.z = view.fit === 'width' ? this.fitWidthZoom() : view.fit === 'page' ? this.fitPageZoom() : view.z;
+      this.fit = view.fit || null;
+      // "fit width" is re-computed for the current window (never beyond the 175% a freshly opened PDF starts at, unless it was already wider)
+      this.z = view.fit === 'width' ? Math.min(this.fitWidthZoom(), Math.max(view.z || 0, 1.75))
+        : view.fit === 'page' ? this.fitPageZoom() : clamp(view.z || 1, MIN_Z, MAX_Z);
     } else {
       this.fit = 'width';
       this.z = Math.min(this.fitWidthZoom(), 1.75);
     }
     this.pagesEl.style.setProperty('--z', this.z);
     this.onZoom(this.z);
-    if (view && view.page != null) this.goToPage(this.current);
+    const exact = !!view && view.page != null && Number.isFinite(view.y);   // a remembered position (see getView)
+    if (exact) this.setView(view);
+    else if (view && view.page != null) this.goToPage(this.current);
     this.updateVisible();
-    this.centerHorizontally();
+    if (!exact || this.fit) this.centerHorizontally();
+    this.current = this._indexAt(this.scroller.scrollTop + this.scroller.clientHeight * 0.4);
     this.onPage(this.current, n);
     return n;
   }
@@ -219,6 +224,34 @@ export class Viewer {
   goToPage(i, smooth = false) {
     i = clamp(i, 0, this.pages.length - 1);
     this.scroller.scrollTo({ top: Math.max(0, this.topOf(i) - PAD * 0.5), behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  /**
+   * The position the view is at, in a form that survives a restart: the page at the top edge of the view, how far
+   * below that page's top edge (y) and right of its left edge (x) the view's top-left corner is - in PDF points, so it
+   * does not depend on the zoom - plus the zoom and the fit mode.
+   */
+  getView() {
+    if (!this.pages.length) return null;
+    const st = this.scroller.scrollTop;
+    const i = this._indexAt(st + PAD * 0.5);
+    const pv = this.pages[i];
+    const r = (v, k) => Math.round(v * k) / k;
+    return {
+      page: i, y: r((st + PAD * 0.5 - this.topOf(i)) / this.z, 100), x: r((this.scroller.scrollLeft - pv.el.offsetLeft) / this.z, 100),
+      z: r(this.z, 10000), fit: this.fit || null,
+    };
+  }
+
+  /** Scroll to a position from getView() (the zoom has to be set already). */
+  setView(v) {
+    const n = this.pages.length;
+    if (!n || !v || !Number.isFinite(v.page)) return;
+    const i = clamp(Math.floor(v.page), 0, n - 1);
+    const pv = this.pages[i];
+    const y = Number.isFinite(v.y) ? clamp(v.y, -GAP, pv.h) : 0;
+    this.scroller.scrollTop = Math.max(0, this.topOf(i) + y * this.z - PAD * 0.5);
+    if (!this.fit && Number.isFinite(v.x)) this.scroller.scrollLeft = Math.max(0, pv.el.offsetLeft + v.x * this.z);
   }
 
   /** Scroll to a position on a page. `top` is the distance from the top of the page in PDF points (optional). */

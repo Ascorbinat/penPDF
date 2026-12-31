@@ -3,6 +3,15 @@ const { app, BrowserWindow, ipcMain, dialog, protocol, Menu, shell } = require('
 const path = require('path');
 const fs = require('fs');
 const pdfio = require('./pdfio');
+const { Memory } = require('./memory');
+
+// Tests (and anyone who wants a separate profile) can point the app at another data folder.
+if (process.env.PENPDF_USERDATA) app.setPath('userData', process.env.PENPDF_USERDATA);
+
+// Remembers the open documents and where you were in them (see memory.js)
+let memory = null;
+const getMemory = () => memory || (memory = new Memory(path.join(app.getPath('userData'), 'memory.json')).load());
+const searchRoots = () => ['desktop', 'documents', 'downloads'].map((n) => { try { return app.getPath(n); } catch { return null; } }).filter(Boolean);
 
 // ---------------------------------------------------------------------------
 // Custom app:// protocol so ES modules, web workers and fetch() work reliably
@@ -62,7 +71,9 @@ async function openFile(wc, p) {
     const tab = ++tabCounter;
     sessions.set(skey(wc, tab), { path: p, name, clean: x.bytes, canSave: x.canSave });
     try { app.addRecentDocument(p); } catch { /* ignore */ }
-    return { ok: true, tab, path: p, name, bytes: x.bytes, annots: x.annots, canSave: x.canSave, warning: x.warning || null };
+    let view = null;
+    try { const e = getMemory().lookup(p); view = e && e.view || null; } catch { /* ignore */ }
+    return { ok: true, tab, path: p, name, bytes: x.bytes, annots: x.annots, canSave: x.canSave, warning: x.warning || null, view };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
@@ -94,6 +105,20 @@ ipcMain.handle('new-doc', async (e, spec) => {
   }
 });
 ipcMain.handle('initial-file', () => { const f = initialFile; initialFile = null; return f; });
+
+// Position memory: the window reports its open documents + views; at start-up it asks which ones to reopen.
+ipcMain.on('mem-snapshot', (_e, snap) => { try { getMemory().snapshot(snap); } catch { /* ignore */ } });
+ipcMain.on('mem-forget', (_e, p) => { try { getMemory().forgetPath(p); } catch { /* ignore */ } });
+ipcMain.on('mem-final', (e, snap) => { try { const m = getMemory(); m.snapshot(snap); m.flush(); } catch { /* ignore */ } e.returnValue = true; });
+ipcMain.handle('restore-session', async () => {
+  try {
+    const m = getMemory();
+    const r = await m.restoreSession(searchRoots());
+    m.flush();
+    setTimeout(() => { m.prune(searchRoots()).then(() => m.flush()).catch(() => {}); }, 5000);
+    return r;
+  } catch { return { tabs: [], active: null }; }
+});
 ipcMain.on('close-tab', (e, tab) => { sessions.delete(skey(e.sender, tab)); });
 
 // Page structure changes (duplicate / insert blank / remove): done on the in-memory "clean" copy
@@ -261,5 +286,6 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
+  app.on('before-quit', () => { try { if (memory) memory.flush(); } catch { /* ignore */ } });
   app.on('window-all-closed', () => { app.quit(); });
 }

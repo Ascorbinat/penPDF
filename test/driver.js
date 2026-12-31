@@ -6,6 +6,7 @@ app.disableHardwareAcceleration();
 // stub native dialogs for headless tests
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: process.env.TEST_SAVE_PATH });
 dialog.showMessageBox = async () => { global.dlgCalls = (global.dlgCalls || 0) + 1; return { response: +(process.env.TEST_DLG || 1) }; };
+process.env.PENPDF_USERDATA = process.env.PENPDF_USERDATA || fs.mkdtempSync(path.join(require('os').tmpdir(), 'penpdf-ud-'));
 require(process.env.PENPDF_MAIN || '../main.js');
 
 const SHOTS = process.env.SHOTS || '/tmp/shots';

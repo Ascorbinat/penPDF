@@ -19,3 +19,9 @@ Screenshots go to `$SHOTS` (default `/tmp/shots`).
 cp test/demo.pdf /tmp/demo.pdf
 SHOTS=docs/screenshots xvfb-run -a npx electron --no-sandbox test/driver.js /tmp/demo.pdf scn:screenshots
 ```
+
+## Session and position memory
+
+`scn:memory` runs in phases that share one data folder and change files in between (delete, rename, move, copy); the script
+`PENPDF_USERDATA=… TEST_PHASE=a|b|c scn:memory` is described at the top of `scenarios/memory.js`. `node test/memory.test.js` tests the store on its own.
+Every driver run gets a fresh data folder unless `PENPDF_USERDATA` is set.

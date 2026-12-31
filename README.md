@@ -88,6 +88,14 @@ Every PDF you open (Open button, Ctrl+O, drag & drop, double-click in the file m
 | Ctrl+W, middle-click on a tab, or the × | Close the tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 
+## It remembers where you were
+
+- **Closing and re-opening the app** brings back the PDFs that were open, in the same tab order, with the same tab active, each one scrolled to **exactly** the spot you left it at (page, position on the page, horizontal scroll, zoom, and the "fit width / fit page" mode).
+- **Closing a PDF and opening it again later**, in this or a later session, by any route (Open, drag & drop, double-click), puts you back where you stopped. PenPDF keeps this for the last 300 documents.
+- **Moved or renamed files are followed.** Each document is recognised by its file ID (which a rename or move on the same drive keeps), or failing that by file name + size. When a file from the last session is no longer at its path, PenPDF looks in its old folder and the folders around it, and in Desktop, Documents and Downloads.
+- **Files that cannot be found or opened are forgotten without any message.** Documents on a drive that is not connected right now (USB stick, network share) are kept until it is back.
+- The notes live in a small `memory.json` in PenPDF's data folder (on Windows `%APPDATA%\penpdf`). Delete that file to start from scratch. New documents that were never saved are not remembered, since they have no file.
+
 ## Pages (left-hand page list)
 
 The three buttons above the thumbnails work on the page you are viewing. Right-click a thumbnail (or long-press it on a touchscreen) for the same actions on any page.
@@ -153,12 +161,14 @@ Annotations are saved as standard PDF `/Stamp` annotations with their own appear
 - Bookmarks are read-only, and bookmarks that point to a page you deleted stay dead even if you undo the deletion.
 - Duplicating or deleting a page does not keep link and form-field annotations of the original page on the copy (drawn markup from other programs is kept).
 - Text boxes are written with Helvetica. Characters outside the Western European set (for example Greek) are drawn as an image, so they look right but are not selectable text in other viewers.
+- Moved files are only found when they stay on the same drive (file ID) or when they are in one of the folders PenPDF searches (name + size); a file moved to another drive and renamed is forgotten.
 - The builds are unsigned (see Download) and the Windows exe from a local build has the default Electron icon unless you build on Windows with `-c.win.signAndEditExecutable=true`.
 
 ## Project layout
 
 ```
 main.js        Electron main process: window, menus, file dialogs, saving
+memory.js      Remembers open documents and positions, follows moved / renamed files
 preload.js     Safe bridge between the window and the main process
 pdfio.js       Reads and writes PDF annotations and page changes (pdf-lib)
 src/           The interface: viewer, ink engine, input handling, toolbar
