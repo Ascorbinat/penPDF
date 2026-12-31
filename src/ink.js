@@ -1,6 +1,6 @@
 // Annotation store (with undo/redo) and the ink controller that turns pointer input into annotations.
 import {
-  annDrawables, annBBox, unionBBox, hitTest, splitStroke, mapAnn, paintDrawable, measureText, LINEAR_SHAPES,
+  annDrawables, annBBox, annBBoxFresh, unionBBox, hitTest, splitStroke, mapAnn, paintDrawable, measureText, LINEAR_SHAPES,
 } from './geom.js';
 
 // ===========================================================================
@@ -229,9 +229,30 @@ export class Ink {
 
     const c = this.v.makeAnnCanvas(pv, 'live');
     const ctx = c.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, c.width, c.height);
     const kx = c.width / pv.w, ky = c.height / pv.h;
+    // While writing / drawing a shape, only the area around the stroke changes. At high zoom the canvas is
+    // many megapixels, and clearing + recompositing all of it on every pointer move made writing laggy,
+    // so just the union of the previous and the new bounding box is cleared and redrawn.
+    const hot = !!previews && !box && !rect && !ring && mine && (a.kind === 'stroke' || a.kind === 'shape');
+    let clipped = false;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (hot) {
+      const nb = annBBoxFresh(a.ann), grow = a.ann.w * 2 + 3;
+      const cur = [nb[0] - grow, nb[1] - grow, nb[2] + grow, nb[3] + grow];
+      const prev = Array.isArray(c._live) ? c._live : null;   // what the previous frame covered (page units)
+      c._live = cur;
+      if (prev) {
+        const rx = Math.max(0, Math.floor(Math.min(prev[0], cur[0]) * kx) - 2), ry = Math.max(0, Math.floor(Math.min(prev[1], cur[1]) * ky) - 2);
+        const rw = Math.min(c.width, Math.ceil(Math.max(prev[2], cur[2]) * kx) + 2) - rx, rh = Math.min(c.height, Math.ceil(Math.max(prev[3], cur[3]) * ky) + 2) - ry;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+        ctx.clearRect(rx, ry, rw, rh);
+        clipped = true;
+      } else ctx.clearRect(0, 0, c.width, c.height);
+    } else {
+      c._live = 'all';
+      ctx.clearRect(0, 0, c.width, c.height);
+    }
     ctx.setTransform(kx, 0, 0, ky, 0, 0);
     c.style.mixBlendMode = blend;
 
@@ -254,6 +275,7 @@ export class Ink {
       ctx.lineWidth = 0.8 / z; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
       ctx.restore();
     }
+    if (clipped) ctx.restore();
   }
 
   _drawSelectionBox(ctx, b, z) {

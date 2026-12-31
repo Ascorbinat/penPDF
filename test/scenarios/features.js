@@ -87,6 +87,19 @@ module.exports = async ({ run, shot, sleep, win }) => {
   console.log('stored setting:', await run(`JSON.parse(localStorage.getItem('penpdf.settings')).propsHidden`));
   await run(`document.querySelector('#tools .tb[data-tool=pen]').click(); document.querySelector('#tools .tb[data-tool=pen]').click(); 0`); await sleep(400);
   ok('tool click twice: ends visible', (await hgt()) > 40);
+  // tapping the active tool hides the visible options bar, tapping again shows it
+  await run(`document.querySelector('#tools .tb[data-tool=pen]').click(); 0`); await sleep(500);
+  ok('tapping the active tool hides the options bar', (await hgt()) === 0 && await run(`!document.getElementById('propstab').hidden`));
+  await run(`document.querySelector('#tools .tb[data-tool=pen]').click(); 0`); await sleep(500);
+  ok('tapping it again shows the bar', (await hgt()) > 40);
+  // compact chrome
+  const tabH = await run(`(() => { const b = document.getElementById('tabbar'); return b.hidden ? -1 : Math.round(b.getBoundingClientRect().height); })()`);
+  const barH = await run(`Math.round(document.getElementById('mainbar').getBoundingClientRect().height)`);
+  console.log('tab strip height:', tabH, ' main toolbar height:', barH);
+  ok('tab strip is at most 2/3 of the old 38px', tabH > 0 && tabH <= 26);
+  ok('main toolbar is about half of the old 60px', barH <= 36);
+  const wt = win.getTitle();
+  ok('window title is "PenPDF — <version>"', wt === 'PenPDF — ' + require('../../package.json').version, JSON.stringify(wt));
 
   // ---------------------------------------------------------------- new document
   await run(`window.__penpdf.newDocument(); 0`); await sleep(500);

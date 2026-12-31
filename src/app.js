@@ -168,8 +168,8 @@ function buildToolbar() {
   for (const t of TOOLS) {
     const b = h('button', 'tb', `<span class="ico">${icons[t.icon]}</span><span class="lab">${t.label}</span>${t.color ? '<i class="cbar"></i>' : ''}`);
     b.dataset.tool = t.id; b.title = t.tip;
-    // clicking the tool that is already active brings a retracted options bar back
-    b.addEventListener('click', () => { if (S.propsHidden && S.tool === t.id) setPropsHidden(false); else setTool(t.id); });
+    // clicking the tool that is already active shows / hides its options bar
+    b.addEventListener('click', () => { if (S.tool === t.id) setPropsHidden(!S.propsHidden); else setTool(t.id); });
     box.appendChild(b);
     if (t.id === 'select' || t.id === 'highlighter' || t.id === 'eraser') box.appendChild(h('div', 'sep'));
   }
@@ -574,7 +574,6 @@ function updateUI() {
   $('b-addpage').disabled = !hasDoc;
   $('b-duppage').disabled = !hasDoc;
   $('b-delpage').disabled = !hasDoc || viewer.count <= 1;
-  document.title = (isDirty(cur) ? '● ' : '') + (cur.name ? cur.name + ' — ' : '') + 'PenPDF';
   for (const t of tabs) if (t.tabEl) t.tabEl.classList.toggle('dirty', isDirty(t));
   api.setDirty(tabs.some(isDirty));
 }

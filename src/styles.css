@@ -12,7 +12,7 @@ button { font: inherit; color: inherit; }
 /* ---------- header ---------- */
 #top { position: relative; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; z-index: 30; }
 .row { display: flex; align-items: center; gap: 4px; padding: 4px 8px; }
-#mainbar { min-height: 60px; }
+#mainbar { min-height: 0; padding: 3px 8px; }
 .grp { display: flex; align-items: center; gap: 2px; }
 .sep { width: 1px; height: 34px; background: var(--line); margin: 0 6px; flex: none; }
 .spacer { flex: 1; }
@@ -31,6 +31,15 @@ button { font: inherit; color: inherit; }
 .tb .dot { display: none; position: absolute; top: 8px; right: 13px; width: 8px; height: 8px; border-radius: 50%; background: #ffb454; box-shadow: 0 0 0 2px var(--panel); }
 .tb.dirty .dot { display: block; }
 .tb.sm { width: 40px; height: 40px; border-radius: 10px; }
+
+/* compact main toolbar: icons only (the names are in the tooltips) */
+#mainbar .tb { width: 34px; height: 28px; border-radius: 8px; flex-direction: row; }
+#mainbar .tb.icononly { width: 34px; }
+#mainbar .tb .lab { display: none; }
+#mainbar .tb .ico svg { width: 19px; height: 19px; }
+#mainbar .tb .cbar { bottom: 2px; left: 9px; right: 9px; height: 3px; }
+#mainbar .tb .dot { top: 3px; right: 5px; width: 7px; height: 7px; }
+#mainbar .sep { height: 20px; margin: 0 4px; }
 
 /* ---------- properties row ---------- */
 #props { min-height: 54px; border-top: 1px solid var(--line); background: #1d1e23; padding: 5px 44px 5px 12px; gap: 12px; flex-wrap: nowrap; overflow-x: auto; }
@@ -131,18 +140,19 @@ body.drag #viewwrap::after { content: "Drop PDF to open"; position: absolute; in
 #menu .note { padding: 8px 12px 6px; color: var(--muted); font-size: 12px; line-height: 1.4; max-width: 280px; }
 
 /* ---------- tabs ---------- */
-#tabbar { flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: #131417; overflow-x: auto; overflow-y: hidden; min-height: 38px; }
+#tabbar { flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 3px 6px 0; background: #131417; overflow-x: auto; overflow-y: hidden; min-height: 25px; }
 #tabbar::-webkit-scrollbar { height: 0; }
-.tab { position: relative; display: flex; align-items: center; gap: 6px; height: 32px; min-width: 110px; max-width: 230px; padding: 0 6px 0 12px; border-radius: 9px 9px 0 0; background: transparent; color: var(--muted); cursor: pointer; flex: none; font-size: 12.5px; }
+#tabbar .tx svg, #tabbar .newtab svg { width: 13px; height: 13px; }
+.tab { position: relative; display: flex; align-items: center; gap: 5px; height: 22px; min-width: 100px; max-width: 220px; padding: 0 3px 0 10px; border-radius: 7px 7px 0 0; background: transparent; color: var(--muted); cursor: pointer; flex: none; font-size: 12px; }
 .tab:hover { background: #1c1d21; }
 .tab.on { background: var(--panel); color: var(--text); }
 .tab .tname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab .tdot { display: none; width: 8px; height: 8px; border-radius: 50%; background: #ffb454; flex: none; }
+.tab .tdot { display: none; width: 7px; height: 7px; border-radius: 50%; background: #ffb454; flex: none; }
 .tab.dirty .tdot { display: block; }
-.tab .tx { width: 24px; height: 24px; border: 0; border-radius: 7px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; color: inherit; flex: none; }
+.tab .tx { width: 18px; height: 18px; border: 0; border-radius: 5px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; color: inherit; flex: none; }
 .tab .tx:hover { background: #ffffff1c; }
 .tab.dirty .tx { }
-#tabbar .newtab { width: 32px; height: 30px; border: 0; background: transparent; border-radius: 8px; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; margin-bottom: 1px; flex: none; }
+#tabbar .newtab { width: 26px; height: 21px; border: 0; background: transparent; border-radius: 6px; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; margin-bottom: 1px; flex: none; }
 #tabbar .newtab:hover { background: #ffffff14; color: var(--text); }
 
 /* ---------- text style buttons ---------- */

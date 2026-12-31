@@ -9,11 +9,13 @@ export const FONT = 'Arial, "Liberation Sans", Helvetica, sans-serif';
 export const LINE_H = 1.25;      // line height (× font size)
 export const BASELINE = 0.9715;  // baseline offset from top of line box (× font size)
 
-// Nib characteristics of the different pens
+// Nib characteristics of the different pens. The points are already smoothed and evenly spaced by
+// smoothStroke() below, so perfect-freehand only needs a light touch (a high `smoothing` thins out the outline
+// to a few vertices per pen width, which is what made fast strokes look faceted).
 const NIBS = {
-  pen:      { thinning: 0.16, smoothing: 0.6, streamline: 0.55, taper: 0 },
-  fountain: { thinning: 0.66, smoothing: 0.62, streamline: 0.5, taper: 1.8 },
-  pencil:   { thinning: 0.3, smoothing: 0.55, streamline: 0.5, taper: 0 },
+  pen:      { thinning: 0.16, smoothing: 0.12, streamline: 0.12, taper: 0 },
+  fountain: { thinning: 0.66, smoothing: 0.14, streamline: 0.12, taper: 1.8 },
+  pencil:   { thinning: 0.3, smoothing: 0.14, streamline: 0.15, taper: 0 },
 };
 export const PEN_KINDS = ['pen', 'fountain', 'pencil', 'highlighter'];
 
@@ -83,17 +85,134 @@ export const isWinAnsi = (s) => WINANSI.test(s);
 // ---------------------------------------------------------------------------
 // Annotation -> drawables
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Stroke smoothing. A digitizer delivers sparse, slightly noisy samples (a quick stroke may have one sample
+// every few pixels), and drawing straight through them gives a faceted, wobbly line. So the raw samples are
+//   1. joined by a centripetal Catmull-Rom spline (round corners, no overshoot),
+//   2. resampled at an even spacing, and
+//   3. low-passed with a small Gaussian (about a third of the pen width) whose ends are pinned to the real
+//      first / last sample, so the ink always reaches the pen tip with no lag.
+// Pressure is smoothed the same way. For mouse / touch strokes (simulated pressure) the speed-based width of
+// perfect-freehand is reproduced from the raw spacing before resampling, because after resampling the speed is
+// no longer visible to it.
+// ---------------------------------------------------------------------------
+function catmull(p0, p1, p2, p3, t0, t1, t2, t3, t) {
+  const A = (a, b, ta, tb) => { const k = (tb - ta) || 1e-6; return [(tb - t) / k * a[0] + (t - ta) / k * b[0], (tb - t) / k * a[1] + (t - ta) / k * b[1]]; };
+  const a1 = A(p0, p1, t0, t1), a2 = A(p1, p2, t1, t2), a3 = A(p2, p3, t2, t3);
+  const b1 = [((t2 - t) * a1[0] + (t - t0) * a2[0]) / ((t2 - t0) || 1e-6), ((t2 - t) * a1[1] + (t - t0) * a2[1]) / ((t2 - t0) || 1e-6)];
+  const b2 = [((t3 - t) * a2[0] + (t - t1) * a3[0]) / ((t3 - t1) || 1e-6), ((t3 - t) * a2[1] + (t - t1) * a3[1]) / ((t3 - t1) || 1e-6)];
+  return [((t2 - t) * b1[0] + (t - t1) * b2[0]) / ((t2 - t1) || 1e-6), ((t2 - t) * b1[1] + (t - t1) * b2[1]) / ((t2 - t1) || 1e-6)];
+}
+
+export function smoothStroke(raw, w, sim) {
+  const n = raw.length;
+  if (n < 3) return { pts: raw, sim: !!sim };
+
+  // pressure per raw point (simulated like perfect-freehand does it, from the distance between samples)
+  const pr = new Array(n);
+  if (sim) {
+    let V = 0.5;
+    pr[0] = V;
+    for (let i = 1; i < n; i++) {
+      const d = Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
+      const r = Math.min(1, d / w);
+      V = Math.min(1, V + (Math.min(1, 1 - r) - V) * (r * 0.275));
+      pr[i] = V;
+    }
+  } else for (let i = 0; i < n; i++) pr[i] = raw[i][2] > 0 ? raw[i][2] : (i ? pr[i - 1] : 0.5);
+
+  const step = Math.min(1, Math.max(0.35, w * 0.2));        // spacing of the resampled points (pt)
+  const sigma = Math.min(1.5, Math.max(0.5, w * 0.3));      // low-pass width (pt)
+
+  // 0. take the edge off per-sample jitter: pull each point a little toward its neighbours' midpoint, but not at
+  //    real corners (turning angle above ~70 degrees) so letters like N or M keep their sharp tips
+  const P = raw.map((q) => [q[0], q[1]]);
+  for (let i = 1; i < n - 1; i++) {
+    const ax = raw[i][0] - raw[i - 1][0], ay = raw[i][1] - raw[i - 1][1], bx = raw[i + 1][0] - raw[i][0], by = raw[i + 1][1] - raw[i][1];
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la < 1e-6 || lb < 1e-6) continue;
+    const ang = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb))));
+    const c = Math.max(0, Math.min(1, 1 - (ang - 0.52) / (1.22 - 0.52)));   // 30deg: full, 70deg: none
+    const lam = 0.4 * c;
+    if (lam > 0) {
+      P[i] = [raw[i][0] + ((raw[i - 1][0] + raw[i + 1][0]) / 2 - raw[i][0]) * lam, raw[i][1] + ((raw[i - 1][1] + raw[i + 1][1]) / 2 - raw[i][1]) * lam];
+    }
+  }
+
+  // 1. spline through the points, sampled finely
+  const dense = [[P[0][0], P[0][1], pr[0]]];
+  const sub = step * 0.5;
+  for (let i = 0; i < n - 1; i++) {
+    const p1 = P[i], p2 = P[i + 1];
+    const p0 = i > 0 ? P[i - 1] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
+    const p3 = i + 2 < n ? P[i + 2] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
+    const kt = (a, b) => Math.max(Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.5), 1e-4);
+    const t0 = 0, t1 = t0 + kt(p0, p1), t2 = t1 + kt(p1, p2), t3 = t2 + kt(p2, p3);
+    const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const m = Math.max(1, Math.ceil(len / sub));
+    for (let j = 1; j <= m; j++) {
+      const f = j / m;
+      const q = j === m ? p2 : catmull(p0, p1, p2, p3, t0, t1, t2, t3, t1 + (t2 - t1) * f);
+      dense.push([q[0], q[1], pr[i] + (pr[i + 1] - pr[i]) * f]);
+    }
+  }
+
+  // 2. even spacing along the curve
+  const S = [dense[0]];
+  let need = step;
+  for (let i = 1; i < dense.length; i++) {
+    const a = dense[i - 1], b = dense[i];
+    let seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let from = 0;
+    while (seg - from >= need) {
+      from += need;
+      const f = from / seg;
+      S.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]);
+      need = step;
+    }
+    need -= seg - from;
+  }
+  const lastRaw = dense[dense.length - 1];
+  const tail = S[S.length - 1];
+  if (Math.hypot(lastRaw[0] - tail[0], lastRaw[1] - tail[1]) > 0.02) S.push(lastRaw);
+  const m = S.length;
+  if (m < 3) return { pts: S, sim: false };
+
+  // 3. Gaussian low-pass, ends pinned (point reflection about the end points keeps them exactly in place)
+  const R = Math.min(12, Math.ceil(2.2 * sigma / step));
+  const wgt = [];
+  let wsum = 0;
+  for (let k = -R; k <= R; k++) { const g = Math.exp(-((k * step) ** 2) / (2 * sigma * sigma)); wgt.push(g); wsum += g; }
+  for (let k = 0; k < wgt.length; k++) wgt[k] /= wsum;
+  const at = (i) => {
+    if (i < 0) { const j = Math.min(-i, m - 1); return [2 * S[0][0] - S[j][0], 2 * S[0][1] - S[j][1], S[j][2]]; }
+    if (i > m - 1) { const j = Math.max(m - 1 - (i - (m - 1)), 0); return [2 * S[m - 1][0] - S[j][0], 2 * S[m - 1][1] - S[j][1], S[j][2]]; }
+    return S[i];
+  };
+  const out = new Array(m);
+  for (let i = 0; i < m; i++) {
+    let x = 0, y = 0, p = 0;
+    for (let k = -R; k <= R; k++) { const q = at(i + k), g = wgt[k + R]; x += q[0] * g; y += q[1] * g; p += q[2] * g; }
+    out[i] = [x, y, p];
+  }
+  out[0] = [S[0][0], S[0][1], out[0][2]];
+  out[m - 1] = [S[m - 1][0], S[m - 1][1], out[m - 1][2]];
+  return { pts: out, sim: false };
+}
+
 function strokeDrawables(a) {
+  const sm = smoothStroke(a.p, a.w, !!a.sim);
   if (a.k === 'highlighter') {
     return [{
-      path: polylinePath(a.p), stroke: a.c, lw: a.w, cap: 'square', join: 'round',
+      path: polylinePath(sm.pts), stroke: a.c, lw: a.w, cap: 'square', join: 'round',
       alpha: a.o ?? 0.4, blend: 'multiply', layer: 'hl',
     }];
   }
   const nib = NIBS[a.k] || NIBS.pen;
-  const outline = getStroke(a.p, {
+  const outline = getStroke(sm.pts, {
     size: a.w, thinning: nib.thinning, smoothing: nib.smoothing, streamline: nib.streamline,
-    simulatePressure: !!a.sim, easing: (t) => t, last: true,
+    simulatePressure: sm.sim, easing: (t) => t, last: true,
     start: { cap: true, taper: 0 }, end: { cap: true, taper: nib.taper ? a.w * nib.taper : 0 },
   });
   return [{ path: outlineToPath(outline), fill: a.c, alpha: a.o ?? 1, grain: a.k === 'pencil', layer: 'ink' }];
@@ -329,22 +448,25 @@ export function paintDrawable(ctx, d, k = 1) {
 // Bounding boxes, hit testing, transforms
 // ---------------------------------------------------------------------------
 const bcache = new WeakMap();
-export function annBBox(a) {
-  const c = bcache.get(a);
-  if (c) return c;
-  let b;
+// Bounding box of an annotation without using the cache (for strokes / shapes that are still being drawn)
+export function annBBoxFresh(a) {
   if (a.t === 'stroke') {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const q of a.p) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
     const pad = a.w * (a.k === 'highlighter' ? 0.75 : 0.6) + 1;
-    b = [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
-  } else if (a.t === 'shape') {
-    const pad = a.w * 0.6 + 1 + (a.kind === 'arrow' || a.kind === 'doubleArrow' ? Math.max(11, a.w * 4.6) * 0.5 : 0);
-    b = [Math.min(a.p1[0], a.p2[0]) - pad, Math.min(a.p1[1], a.p2[1]) - pad, Math.max(a.p1[0], a.p2[0]) + pad, Math.max(a.p1[1], a.p2[1]) + pad];
-  } else {
-    const m = measureText(a);
-    b = [a.x - 2, a.y - 1, a.x + m.w + 2, a.y + m.h + 1];
+    return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
   }
+  if (a.t === 'shape') {
+    const pad = a.w * 0.6 + 1 + (a.kind === 'arrow' || a.kind === 'doubleArrow' ? Math.max(11, a.w * 4.6) * 0.5 : 0);
+    return [Math.min(a.p1[0], a.p2[0]) - pad, Math.min(a.p1[1], a.p2[1]) - pad, Math.max(a.p1[0], a.p2[0]) + pad, Math.max(a.p1[1], a.p2[1]) + pad];
+  }
+  const m = measureText(a);
+  return [a.x - 2, a.y - 1, a.x + m.w + 2, a.y + m.h + 1];
+}
+export function annBBox(a) {
+  const c = bcache.get(a);
+  if (c) return c;
+  const b = annBBoxFresh(a);
   bcache.set(a, b);
   return b;
 }

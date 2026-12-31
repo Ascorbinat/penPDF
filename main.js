@@ -209,13 +209,14 @@ function buildMenu() {
 function createWindow() {
   const win = new BrowserWindow({
     width: 1360, height: 860, minWidth: 720, minHeight: 480,
-    backgroundColor: '#1b1c1f', title: 'PenPDF', autoHideMenuBar: true,
+    backgroundColor: '#1b1c1f', title: `PenPDF — ${require("./package.json").version}`, autoHideMenuBar: true,
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false,
     },
   });
+  win.on('page-title-updated', (e) => e.preventDefault());   // the window title stays "PenPDF — version" (document names are in the tabs)
   const id = win.webContents.id;
   win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
   win.webContents.on('before-input-event', (event, input) => {

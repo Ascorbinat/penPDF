@@ -75,7 +75,7 @@ The result lands in `dist/`. Pushing a tag such as `v1.2.0` (matching `version` 
 
 Each tool remembers its own colour, width and opacity. The options row under the toolbar shows a live preview of the current pen.
 
-The options row can be tucked away to get more room for the page: click the small arrow at its right end (or press the same tool button again), and a thin tab remains at the top of the page area. Click the active tool again, or the tab, to bring the row back. PenPDF remembers whether it was hidden.
+The options row can be tucked away to get more room for the page: click the small arrow at its right end, or click the tool that is already active, and a thin tab remains at the top of the page area. Click the active tool again (or the tab) to bring the row back. Picking a different tool keeps the row as it is, and PenPDF remembers whether it was hidden.
 
 ![Shape picker](docs/screenshots/shapes.png)
 
